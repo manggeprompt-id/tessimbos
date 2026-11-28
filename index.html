@@ -1506,7 +1506,27 @@
                 document.getElementById('btn-tambah-aset-tabel').classList.remove('hidden');
                 document.getElementById('dashboardCharts').classList.remove('hidden'); document.getElementById('dashboardCharts').classList.add('grid');
                 renderCharts(role); updateDashboardCardsUI(); switchView('view-dashboard', navD.querySelector('a'));
-                if (supabaseClient) { loadDataAset(); loadDokumenUrls(); fetchMyLPJData(); loadDataPajakSekolah(); }
+                if (supabaseClient) {
+                    // Tarik ulang data pagu sekolah terbaru langsung dari tabel users_sekolah
+                    supabaseClient.from('users_sekolah').select('*').eq('npsn', String(currentUser.npsn)).maybeSingle().then(({ data: freshUser }) => {
+                        if (freshUser) {
+                            currentUser = { ...currentUser, ...freshUser };
+                            localStorage.setItem('simbos_user', JSON.stringify(currentUser));
+                            pReg = { total: parseInt(currentUser.totalPagu)||0, pegawai: parseInt(currentUser.paguPegawai)||0, barjas: parseInt(currentUser.paguBarjas)||0, alat: parseInt(currentUser.paguAlat)||0, aset: parseInt(currentUser.paguAset)||0, locked: String(currentUser.isLocked).toLowerCase()==='true' };
+                            pAfi = { total: parseInt(currentUser.afirmasi_total)||0, pegawai: parseInt(currentUser.afirmasi_pegawai)||0, barjas: parseInt(currentUser.afirmasi_barjas)||0, alat: parseInt(currentUser.afirmasi_alat)||0, aset: parseInt(currentUser.afirmasi_aset)||0, locked: String(currentUser.afirmasi_locked).toLowerCase()==='true' };
+                            pKin = { total: parseInt(currentUser.kinerja_total)||0, pegawai: parseInt(currentUser.kinerja_pegawai)||0, barjas: parseInt(currentUser.kinerja_barjas)||0, alat: parseInt(currentUser.kinerja_alat)||0, aset: parseInt(currentUser.kinerja_aset)||0, locked: String(currentUser.kinerja_locked).toLowerCase()==='true' };
+                            if (activeTahap === 'afirmasi') Object.assign(globalPagu, pAfi);
+                            else if (activeTahap === 'kinerja') Object.assign(globalPagu, pKin);
+                            else Object.assign(globalPagu, pReg);
+                            updateForceDistribusiBtn();
+                            updateDashboardCardsUI();
+                        }
+                    });
+                    loadDataAset();
+                    loadDokumenUrls();
+                    fetchMyLPJData();
+                    loadDataPajakSekolah();
+                }
             }
         }
 
@@ -2207,17 +2227,152 @@
             }
         }
         function selectSchoolProgres(npsn) {
-            document.getElementById('prog_npsn_selected').value = npsn; const user = currentUsersData.find(u => u.npsn.toString() === npsn.toString()); if (!user) return;
-            document.getElementById('progres-school-details').classList.remove('hidden'); document.getElementById('progres-school-title').innerHTML = `${escHtml(user.nama)}`;
-            let pTot = parseInt(user.totalPagu)||0, pPeg = parseInt(user.paguPegawai)||0, pBar = parseInt(user.paguBarjas)||0, pAla = parseInt(user.paguAlat)||0, pAse = parseInt(user.paguAset)||0;
+            document.getElementById('prog_npsn_selected').value = npsn;
+            const user = currentUsersData.find(u => u.npsn.toString() === npsn.toString());
+            if (!user) return;
+
+            document.getElementById('progres-school-details').classList.remove('hidden');
+            document.getElementById('progres-school-title').innerHTML = `<img src="https://i.ibb.co.com/MyM5n9S7/logo-transparan.png" class="h-6 w-6 mr-2 object-contain inline"> ${escHtml(user.nama)}`;
+            
+            let wa = user.nowa && user.nowa !== '0' && user.nowa !== '-' ? String(user.nowa).trim() : null;
+            if (wa) {
+                document.getElementById('prog-nowa').textContent = wa;
+                document.getElementById('prog-wa-container').className = "text-xs font-bold bg-emerald-50 text-emerald-700 px-4 py-1.5 rounded-full flex items-center shadow-sm w-max cursor-pointer hover:bg-emerald-100";
+                document.getElementById('prog-wa-container').onclick = () => window.open(`https://wa.me/${wa.startsWith('0') ? '62' + wa.substring(1) : wa}`, '_blank');
+            } else {
+                document.getElementById('prog-nowa').textContent = 'Belum Diisi';
+                document.getElementById('prog-wa-container').className = "text-xs font-bold bg-slate-100 text-slate-400 px-4 py-1.5 rounded-full flex items-center shadow-sm w-max";
+                document.getElementById('prog-wa-container').onclick = null;
+            }
+
+            let pTot=0, pPeg=0, pBar=0, pAla=0, pAse=0;
+            if (activeTahap === 'afirmasi') {
+                pTot=parseInt(user.afirmasi_total)||0; pPeg=parseInt(user.afirmasi_pegawai)||0; pBar=parseInt(user.afirmasi_barjas)||0; pAla=parseInt(user.afirmasi_alat)||0; pAse=parseInt(user.afirmasi_aset)||0;
+            } else if (activeTahap === 'kinerja') {
+                pTot=parseInt(user.kinerja_total)||0; pPeg=parseInt(user.kinerja_pegawai)||0; pBar=parseInt(user.kinerja_barjas)||0; pAla=parseInt(user.kinerja_alat)||0; pAse=parseInt(user.kinerja_aset)||0;
+            } else {
+                pTot=parseInt(user.totalPagu)||0; pPeg=parseInt(user.paguPegawai)||0; pBar=parseInt(user.paguBarjas)||0; pAla=parseInt(user.paguAlat)||0; pAse=parseInt(user.paguAset)||0;
+            }
+            let pMod = pAla + pAse;
+
             let rPeg=0, rBar=0, rAla=0, rAse=0;
-            currentAsetData.forEach(a => { if (a.npsn.toString() === npsn.toString() && (activeTahap === 'all' || getTahapFromItem(a) === activeTahap)) { let hrg = parseInt(a.total_harga)||0; let kod = a.kodefikasi||''; if(kod.includes('PEGAWAI')) rPeg += hrg; else if(kod.includes('BARANG')) rBar += hrg; else if(kod.includes('PERALATAN')) rAla += hrg; else if(kod.includes('ASET')) rAse += hrg; } });
-            let rTot = rPeg + rBar + rAla + rAse; let pMod = pAla + pAse; let rMod = rAla + rAse;
-            safeSetText('prog-pagu-total', formatUang(pTot)); safeSetText('prog-pagu-pegawai', formatUang(pPeg)); safeSetText('prog-pagu-barjas', formatUang(pBar)); safeSetText('prog-pagu-modal', formatUang(pMod));
-            safeSetText('prog-real-total', formatUang(rTot)); safeSetText('prog-real-pegawai', formatUang(rPeg)); safeSetText('prog-real-barjas', formatUang(rBar)); safeSetText('prog-real-modal', formatUang(rMod));
-            safeSetText('prog-sisa-total', formatUang(pTot - rTot)); safeSetText('prog-sisa-pegawai', formatUang(pPeg - rPeg)); safeSetText('prog-sisa-barjas', formatUang(pBar - rBar)); safeSetText('prog-sisa-modal', formatUang(pMod - rMod));
-            if (progBarChartInst) progBarChartInst.destroy(); progBarChartInst = new Chart(document.getElementById('progBarChart').getContext('2d'), { type: 'bar', data: { labels: ['Pegawai', 'Barjas', 'Peralatan', 'Aset Lain'], datasets: [{ label: 'Pagu', data: [pPeg, pBar, pAla, pAse], backgroundColor: '#E2E8F0' }, { label: 'Real', data: [rPeg, rBar, rAla, rAse], backgroundColor: '#0EA5E9' }] }, options: { responsive: true, maintainAspectRatio: false } });
-            if (progPieChartInst) progPieChartInst.destroy(); progPieChartInst = new Chart(document.getElementById('progPieChart').getContext('2d'), { type: 'doughnut', data: { labels: ['Pegawai', 'Barjas', 'Peralatan', 'Aset Lain'], datasets: [{ data: [rPeg, rBar, rAla, rAse], backgroundColor: ['#F59E0B', '#8B5CF6', '#0EA5E9', '#10B981'] }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '65%' } });
+            let rPegT1=0, rBarT1=0, rAlaT1=0, rAseT1=0;
+            currentAsetData.forEach(a => {
+                if (a.npsn && a.npsn.toString() === npsn.toString()) {
+                    let hrg = parseInt(a.total_harga)||0;
+                    let kod = (a.kodefikasi||'').toUpperCase();
+                    let thp = getTahapFromItem(a);
+                    if (thp === '1') {
+                        if (kod.includes('PEGAWAI')) rPegT1 += hrg;
+                        else if (kod.includes('BARANG')) rBarT1 += hrg;
+                        else if (kod.includes('PERALATAN')) rAlaT1 += hrg;
+                        else if (kod.includes('ASET')) rAseT1 += hrg;
+                    }
+                    if (activeTahap === 'all' || thp === activeTahap) {
+                        if (kod.includes('PEGAWAI')) rPeg += hrg;
+                        else if (kod.includes('BARANG')) rBar += hrg;
+                        else if (kod.includes('PERALATAN')) rAla += hrg;
+                        else if (kod.includes('ASET')) rAse += hrg;
+                    }
+                }
+            });
+
+            if (activeTahap === '2') {
+                pTot -= (rPegT1 + rBarT1 + rAlaT1 + rAseT1);
+                pPeg -= rPegT1;
+                pBar -= rBarT1;
+                pMod -= (rAlaT1 + rAseT1);
+            }
+            let rTot = rPeg + rBar + rAla + rAse;
+            let rMod = rAla + rAse;
+
+            safeSetText('prog-pagu-total', formatUang(pTot));
+            safeSetText('prog-pagu-pegawai', formatUang(pPeg));
+            safeSetText('prog-pagu-barjas', formatUang(pBar));
+            safeSetText('prog-pagu-modal', formatUang(pMod));
+            safeSetText('prog-real-total', formatUang(rTot));
+            safeSetText('prog-real-pegawai', formatUang(rPeg));
+            safeSetText('prog-real-barjas', formatUang(rBar));
+            safeSetText('prog-real-modal', formatUang(rMod));
+            safeSetText('prog-sisa-total', formatUang(pTot - rTot));
+            safeSetText('prog-sisa-pegawai', formatUang(pPeg - rPeg));
+            safeSetText('prog-sisa-barjas', formatUang(pBar - rBar));
+            safeSetText('prog-sisa-modal', formatUang(pMod - rMod));
+
+            // Menampilkan Tombol Lihat Dokumen / Status "Belum Upload" (Menghilangkan tulisan Memuat...)
+            loadDokumenUrlsDinas().then(() => {
+                let docs = null;
+                if (Array.isArray(allDokumenUrls)) {
+                    docs = allDokumenUrls.find(d => d.npsn && d.npsn.toString() === npsn.toString());
+                }
+                let tStr = (activeTahap === '2') ? '2' : '1';
+                setupProgDocBtn('pegawai', docs ? docs['pegawai_t' + tStr] : null, npsn, tStr);
+                setupProgDocBtn('barjas', docs ? docs['barjas_t' + tStr] : null, npsn, tStr);
+                setupProgDocBtn('alat', docs ? docs['peralatan_t' + tStr] : null, npsn, tStr);
+                setupProgDocBtn('aset', docs ? docs['aset_lain_t' + tStr] : null, npsn, tStr);
+            });
+
+            if (progBarChartInst) progBarChartInst.destroy();
+            progBarChartInst = new Chart(document.getElementById('progBarChart').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: ['Pegawai', 'Barjas', 'Peralatan', 'Aset Lain'],
+                    datasets: [
+                        { label: 'Pagu', data: [pPeg, pBar, pAla, pAse], backgroundColor: '#E2E8F0', borderRadius: 4 },
+                        { label: 'Real', data: [rPeg, rBar, rAla, rAse], backgroundColor: '#0EA5E9', borderRadius: 4 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+            if (progPieChartInst) progPieChartInst.destroy();
+            progPieChartInst = new Chart(document.getElementById('progPieChart').getContext('2d'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['Pegawai', 'Barjas', 'Peralatan', 'Aset Lain'],
+                    datasets: [{ data: [rPeg, rBar, rAla, rAse], backgroundColor: ['#F59E0B', '#8B5CF6', '#0EA5E9', '#10B981'], borderWidth: 0 }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, cutout: '65%' }
+            });
+        }
+
+        function setupProgDocBtn(type, link, npsn, tahap) {
+            let c = document.getElementById('container-prog-doc-' + type);
+            let l = document.getElementById('lbl-prog-doc-' + type);
+            let b1 = document.getElementById('btn-prog-doc-' + type);
+            let b2 = document.getElementById('btn-prog-tolak-' + type);
+            if (!c || !l) return;
+            if (link && String(link).trim() !== '') {
+                c.classList.remove('hidden'); c.classList.add('flex');
+                l.classList.add('hidden');
+                if (b1) b1.onclick = () => window.open(link, '_blank');
+                if (b2) b2.onclick = () => tolakDokumenAset(npsn, type, tahap);
+            } else {
+                c.classList.add('hidden'); c.classList.remove('flex');
+                l.classList.remove('hidden');
+                l.textContent = 'Belum Upload';
+            }
+        }
+
+        function tolakDokumenAset(npsn, type, tahap) {
+            Swal.fire({
+                title: 'Tolak Dokumen Ini?',
+                text: 'Link dokumen akan dihapus dan sekolah harus mengunggah ulang.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#EF4444',
+                confirmButtonText: 'Ya, Tolak'
+            }).then(async (res) => {
+                if (res.isConfirmed) {
+                    showLoading('Menolak dokumen...');
+                    try {
+                        let tipeKolom = type === 'alat' ? 'peralatan' : (type === 'aset' ? 'aset_lain' : type);
+                        const r = await apiCall('simpanLinkDokumen', { npsn: npsn, tipe: tipeKolom, tahap: tahap, linkUrl: '' });
+                        hideLoading();
+                        if (r.success) { Swal.fire('Ditolak', 'Dokumen berhasil ditolak.', 'success'); selectSchoolProgres(npsn); }
+                        else Swal.fire('Gagal', r.message, 'error');
+                    } catch(e) { hideLoading(); Swal.fire('Error', e.message, 'error'); }
+                }
+            });
         }
 
         function filterUnduhSekolah() {
